@@ -7,6 +7,7 @@ import com.finndog.updatebeacon.core.ModrinthClient;
 import com.finndog.updatebeacon.core.UpdateChecker;
 import com.finndog.updatebeacon.core.UpdateInfo;
 import com.finndog.updatebeacon.downloads.StagedUpdate;
+import com.finndog.updatebeacon.downloads.Staging;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import java.net.URI;
@@ -726,7 +727,7 @@ public class UpdateBeaconCommand {
                   String tg = targetJar.toAbsolutePath().toString();
                   sb.append("if exist \"").append(st).append("\" (\r\n");
                   if (doBackup) {
-                     String bk = backupDir.resolve(s.originalJar().getFileName()).toAbsolutePath().toString();
+                     String bk = Staging.backupPath(backupDir, s).toAbsolutePath().toString();
                      sb.append("    if exist \"").append(or).append("\" copy /y \"").append(or).append("\" \"").append(bk).append("\" >nul\r\n");
                   }
 
@@ -759,7 +760,7 @@ public class UpdateBeaconCommand {
                   String tg = targetJar.toAbsolutePath().toString();
                   sb.append("if [ -f \"").append(st).append("\" ]; then\n");
                   if (doBackup) {
-                     String bk = backupDir.resolve(s.originalJar().getFileName()).toAbsolutePath().toString();
+                     String bk = Staging.backupPath(backupDir, s).toAbsolutePath().toString();
                      sb.append("    [ -f \"").append(or).append("\" ] && cp \"").append(or).append("\" \"").append(bk).append("\"\n");
                   }
 

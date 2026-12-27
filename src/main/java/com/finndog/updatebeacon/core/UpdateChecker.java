@@ -11,8 +11,10 @@ import com.finndog.updatebeacon.notifications.ConsoleNotifier;
 import com.finndog.updatebeacon.notifications.Notifier;
 import com.finndog.updatebeacon.notifications.WebhookNotifier;
 import com.finndog.updatebeacon.util.HashUtil;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -229,15 +231,26 @@ public class UpdateChecker {
          return false;
       }
 
-      InstalledMod mod = this.lastEnumerated.stream().filter(m -> m.modId().equals(modId)).findFirst().orElse(null);
+      InstalledMod mod = this.enumerator.enumerate().stream().filter(m -> m.modId().equals(modId)).findFirst().orElse(null);
       if (mod != null && mod.jarPath() != null) {
-         Path backup = this.backupDir().resolve(mod.jarPath().getFileName());
-         if (!Files.exists(backup)) {
+         Path backup = Staging.latestBackups(this.backupDir()).get(modId);
+         if (backup == null) {
             return false;
          }
 
-         StagedUpdate rollbackUpdate = new StagedUpdate(modId, mod.displayName(), mod.version(), "previous", backup, mod.jarPath());
+         Path stagedJar = this.stageDir().resolve(Staging.originalName(backup));
+
+         try {
+            Files.createDirectories(this.stageDir());
+            Files.copy(backup, stagedJar, StandardCopyOption.REPLACE_EXISTING);
+         } catch (IOException e) {
+            UpdateBeacon.LOGGER.warn("Failed to stage rollback for {}: {}", modId, e.getMessage());
+            return false;
+         }
+
+         StagedUpdate rollbackUpdate = new StagedUpdate(modId, mod.displayName(), mod.version(), "previous", stagedJar, mod.jarPath());
          List<StagedUpdate> newStaged = new ArrayList<>(this.lastStagedUpdates);
+         newStaged.removeIf(s -> s.modId().equals(modId));
          newStaged.add(rollbackUpdate);
          this.lastStagedUpdates = newStaged;
          this.pendingApply = true;
@@ -296,13 +309,10 @@ public class UpdateChecker {
       }
 
       List<String> result = new ArrayList<>();
-      Path backup = this.backupDir();
-      if (!Files.isDirectory(backup)) {
-         return result;
-      }
+      Map<String, Path> backups = Staging.latestBackups(this.backupDir());
 
-      for (InstalledMod mod : this.lastEnumerated) {
-         if (mod.jarPath() != null && Files.exists(backup.resolve(mod.jarPath().getFileName()))) {
+      for (InstalledMod mod : this.enumerator.enumerate()) {
+         if (mod.jarPath() != null && backups.containsKey(mod.modId())) {
             result.add(mod.modId());
          }
       }
