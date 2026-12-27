@@ -37,6 +37,22 @@ public class UpdateBeaconCommand {
       return UpdateBeaconComponents.prefix().append(Component.literal(" Not ready yet.").withStyle(ChatFormatting.RED));
    }
 
+   /** Why it is not known whether the mods are up to date, or null if the last check worked. */
+   private static Component checkProblem(UpdateChecker checker) {
+      return switch (checker.getLastCheck()) {
+         case NONE_YET -> UpdateBeaconComponents.prefix()
+            .append(Component.literal(" No update check has finished since the last start or reload. Run /updatebeacon check.").withStyle(ChatFormatting.GRAY));
+         case FAILED -> UpdateBeaconComponents.prefix()
+            .append(Component.literal(" The last update check failed. See the server log.").withStyle(ChatFormatting.RED));
+         case WORKED -> null;
+      };
+   }
+
+   /** May be called from any thread. */
+   private static void reportFailure(CommandSourceStack src, String message) {
+      src.getServer().execute(() -> src.sendFailure(UpdateBeaconComponents.prefix().append(Component.literal(message).withStyle(ChatFormatting.RED))));
+   }
+
    public static void register(CommandDispatcher<CommandSourceStack> dispatcher, Supplier<UpdateChecker> checkerSupplier, Runnable onReload) {
       SuggestionProvider<CommandSourceStack> updatedMods = SuggestionProviders.serverOnly((server, ctx, builder) -> {
          UpdateChecker c = checkerSupplier.get();
@@ -111,10 +127,10 @@ public class UpdateBeaconCommand {
                               () -> UpdateBeaconComponents.prefix().append(Component.literal(" Checking for updates...").withStyle(ChatFormatting.GRAY)), false
                            );
                            checker.runAsync(updates -> src.getServer().execute(() -> {
-                              for (Component line : UpdateBeaconComponents.updateSummary(updates, checker.getLastEnumerated(), checker.getConfig().modPins())) {
+                              for (Component line : UpdateBeaconComponents.updateSummary(null, updates, checker.getLastEnumerated(), checker.getConfig().modPins())) {
                                  src.sendSuccess(() -> line, false);
                               }
-                           }));
+                           }), () -> reportFailure(src, " Update check failed. See the server log."));
                            return 1;
                         }
                      }
@@ -127,7 +143,9 @@ public class UpdateBeaconCommand {
                   return 0;
                }
 
-               for (Component line : UpdateBeaconComponents.updateSummary(checker.getLastResult(), checker.getLastEnumerated(), checker.getConfig().modPins())) {
+               for (Component line : UpdateBeaconComponents.updateSummary(
+                  checkProblem(checker), checker.getLastResult(), checker.getLastEnumerated(), checker.getConfig().modPins()
+               )) {
                   ctx.getSource().sendSuccess(() -> line, false);
                }
 
@@ -149,10 +167,13 @@ public class UpdateBeaconCommand {
                               String modId = StringArgument.getString(ctx, "modid");
                               UpdateInfo f = checker.getLastResult().stream().filter(u -> u.modId().equals(modId)).findFirst().orElse(null);
                               if (f == null) {
+                                 Component problem = checkProblem(checker);
                                  ctx.getSource()
                                     .sendSuccess(
-                                       () -> UpdateBeaconComponents.prefix()
-                                          .append(Component.literal(" No pending update for: " + modId).withStyle(ChatFormatting.GRAY)),
+                                       () -> problem != null
+                                          ? problem
+                                          : UpdateBeaconComponents.prefix()
+                                             .append(Component.literal(" No pending update for: " + modId).withStyle(ChatFormatting.GRAY)),
                                        false
                                     );
                               } else {
@@ -223,22 +244,23 @@ public class UpdateBeaconCommand {
                               false
                            );
                            checker.downloadAsync(
-                              staged -> src.getServer()
+                              downloaded -> src.getServer()
                                  .execute(
                                     () -> {
-                                       if (staged.isEmpty()) {
+                                       if (downloaded.isEmpty()) {
                                           boolean noUpdates = checker.getLastResult().isEmpty();
                                           src.sendSuccess(
                                              () -> UpdateBeaconComponents.prefix()
                                                 .append(
                                                    Component.literal(
-                                                         noUpdates ? " All mods are up to date." : " Nothing downloaded. Mods may not have download URLs."
+                                                         noUpdates ? " All mods are up to date." : " Nothing downloaded. See the server log for failed downloads."
                                                       )
                                                       .withStyle(ChatFormatting.GRAY)
                                                 ),
                                              false
                                           );
                                        } else {
+                                          List<StagedUpdate> staged = checker.getLastStagedUpdates();
                                           int n = staged.size();
                                           src.sendSuccess(
                                              () -> UpdateBeaconComponents.prefix()
@@ -254,7 +276,8 @@ public class UpdateBeaconCommand {
                                           }
                                        }
                                     }
-                                 )
+                                 ),
+                              () -> reportFailure(src, " Download failed. See the server log.")
                            );
                            return 1;
                         }
@@ -591,7 +614,8 @@ public class UpdateBeaconCommand {
                                           }
                                        }
                                     }
-                                 )
+                                 ),
+                              () -> reportFailure(src, " Scan failed. See the server log.")
                            );
                            return 1;
                         }

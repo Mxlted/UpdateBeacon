@@ -48,22 +48,25 @@ public final class UpdateBeaconComponents {
    }
 
    public static List<Component> updateSummary(List<UpdateInfo> updates) {
-      return updateSummary(updates, List.of(), Map.of());
+      return updateSummary(null, updates, List.of(), Map.of());
    }
 
-   public static List<Component> updateSummary(List<UpdateInfo> updates, List<InstalledMod> installed, Map<String, String> pins) {
+   /** @param problem why the updates may be incomplete, which takes the place of "up to date"; or null */
+   public static List<Component> updateSummary(Component problem, List<UpdateInfo> updates, List<InstalledMod> installed, Map<String, String> pins) {
       List<Component> lines = new ArrayList<>();
-      if (updates.isEmpty() && pins.isEmpty()) {
+      if (problem != null) {
+         lines.add(problem);
+      } else if (updates.isEmpty()) {
          lines.add(prefix().append(Component.literal(" All mods are up to date.").withStyle(ChatFormatting.GREEN)));
-      } else if (!updates.isEmpty()) {
+      }
+
+      if (!updates.isEmpty()) {
          int n = updates.size();
          lines.add(prefix().append(Component.literal(" " + n + " update" + (n == 1 ? "" : "s") + " available:").withStyle(ChatFormatting.YELLOW)));
 
          for (UpdateInfo u : updates) {
             lines.add(updateRow(u));
          }
-      } else {
-         lines.add(prefix().append(Component.literal(" All mods are up to date.").withStyle(ChatFormatting.GREEN)));
       }
 
       if (!pins.isEmpty() && !installed.isEmpty()) {

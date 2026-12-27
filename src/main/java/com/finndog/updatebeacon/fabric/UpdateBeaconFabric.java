@@ -5,8 +5,11 @@ import com.finndog.updatebeacon.UpdateBeaconComponents;
 import com.finndog.updatebeacon.command.UpdateBeaconCommand;
 import com.finndog.updatebeacon.config.UpdateBeaconConfig;
 import com.finndog.updatebeacon.core.UpdateChecker;
+import com.finndog.updatebeacon.downloads.StagedUpdate;
 import com.finndog.updatebeacon.notifications.ChatNotifier;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -27,6 +30,7 @@ public class UpdateBeaconFabric implements ModInitializer {
    private UpdateChecker checker;
    private MinecraftServer server;
    private final AtomicInteger tickCounter = new AtomicInteger(0);
+   private final AtomicReference<List<StagedUpdate>> staged = new AtomicReference<>(List.of());
 
    @Override
    public void onInitialize() {
@@ -48,6 +52,10 @@ public class UpdateBeaconFabric implements ModInitializer {
                this.checker.runAsync(updates -> {
                   ciExitCode = updates.isEmpty() ? 0 : 1;
                   UpdateBeacon.LOGGER.info("UpdateBeacon CI: {} update(s) found. Exit code: {}", updates.size(), ciExitCode);
+                  srv.execute(() -> srv.halt(false));
+               }, () -> {
+                  ciExitCode = 2;
+                  UpdateBeacon.LOGGER.error("UpdateBeacon CI: update check failed. Exit code: {}", ciExitCode);
                   srv.execute(() -> srv.halt(false));
                });
             } else if (this.config.checkOnStartup()) {
@@ -98,7 +106,8 @@ public class UpdateBeaconFabric implements ModInitializer {
          SharedConstants.getCurrentVersion().name(),
          () -> new ChatNotifier(this.config, this.server),
          FabricLoader.getInstance().getGameDir(),
-         FabricLoader.getInstance().getConfigDir()
+         FabricLoader.getInstance().getConfigDir(),
+         this.staged
       );
    }
 

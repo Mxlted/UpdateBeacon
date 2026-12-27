@@ -19,8 +19,10 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -33,6 +35,8 @@ public class UpdateChecker {
    private final Path serverDir;
    private final Path configDir;
    private final Downloader downloader;
+   /** Shared with the checker that takes over after a reload, so that a reload does not forget what is staged. */
+   private final AtomicReference<List<StagedUpdate>> staged;
    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
       Thread t = new Thread(r, "updatebeacon-checker");
       t.setDaemon(true);
@@ -40,18 +44,23 @@ public class UpdateChecker {
    });
    private volatile List<UpdateInfo> lastResult = List.of();
    private volatile List<InstalledMod> lastEnumerated = List.of();
-   private volatile List<StagedUpdate> lastStagedUpdates = List.of();
-   private volatile boolean pendingApply = false;
-   private volatile Map<String, ModrinthClient.VersionData> lastMrScan = Map.of();
+   private volatile CheckState lastCheck = CheckState.NONE_YET;
 
    public UpdateChecker(
-      ModEnumerator enumerator, UpdateBeaconConfig config, String gameVersion, Supplier<ChatNotifier> chatNotifierFactory, Path serverDir, Path configDir
+      ModEnumerator enumerator,
+      UpdateBeaconConfig config,
+      String gameVersion,
+      Supplier<ChatNotifier> chatNotifierFactory,
+      Path serverDir,
+      Path configDir,
+      AtomicReference<List<StagedUpdate>> staged
    ) {
       this.enumerator = enumerator;
       this.config = config;
       this.gameVersion = gameVersion;
       this.serverDir = serverDir;
       this.configDir = configDir;
+      this.staged = staged;
       this.downloader = new Downloader();
       this.notifiers = this.buildNotifiers(config, chatNotifierFactory);
    }
@@ -74,80 +83,64 @@ public class UpdateChecker {
       });
    }
 
-   public void runAsync(Consumer<List<UpdateInfo>> onComplete) {
-      this.executor.submit(() -> {
-         try {
+   public void runAsync(Consumer<List<UpdateInfo>> onSuccess, Runnable onFailure) {
+      this.submit("Update check failed", () -> {
+         this.run(false);
+         return this.lastResult;
+      }, onSuccess, onFailure);
+   }
+
+   /** Passes on what has been downloaded now. More can be staged. */
+   public void downloadAsync(Consumer<List<StagedUpdate>> onSuccess, Runnable onFailure) {
+      this.submit("Download failed", () -> {
+         if (this.lastResult.isEmpty()) {
             this.run(false);
-         } catch (Exception e) {
-            UpdateBeacon.LOGGER.error("Update check failed", e);
-         } finally {
-            if (onComplete != null) {
-               onComplete.accept(this.lastResult);
-            }
          }
-      });
+
+         return this.download(this.lastResult);
+      }, onSuccess, onFailure);
    }
 
-   public void downloadAsync(Consumer<List<StagedUpdate>> onComplete) {
-      this.executor
-         .submit(
-            () -> {
-               try {
-                  if (this.lastResult.isEmpty()) {
-                     this.run(false);
-                  }
-
-                  if (!this.lastResult.isEmpty()) {
-                     List<StagedUpdate> staged = this.downloader.download(this.lastResult, this.stageDir(), this.config.downloadAllowedModIds());
-
-                     for (StagedUpdate s : staged) {
-                        HistoryLog.record(
-                           this.serverDir,
-                           "DOWNLOADED",
-                           s.modId(),
-                           s.currentVersion(),
-                           s.latestVersion(),
-                           this.lastResult.stream().filter(u -> u.modId().equals(s.modId())).findFirst().map(UpdateInfo::source).orElse(UpdateSource.MODRINTH)
-                        );
-                     }
-
-                     this.lastStagedUpdates = staged;
-                     if (!staged.isEmpty()) {
-                        this.pendingApply = true;
-                     }
-
-                     return;
-                  }
-
-                  if (onComplete != null) {
-                     onComplete.accept(List.of());
-                  }
-               } catch (Exception e) {
-                  UpdateBeacon.LOGGER.error("Download failed", e);
-                  return;
-               } finally {
-                  if (onComplete != null) {
-                     onComplete.accept(this.lastStagedUpdates);
-                  }
-               }
-            }
-         );
+   /** Asks Modrinth which version each installed jar is. Jars that it does not know are left out. */
+   public void scanAsync(Consumer<Map<String, ModrinthClient.VersionData>> onSuccess, Runnable onFailure) {
+      this.submit(
+         "Scan failed", () -> new ModrinthClient(this.enumerator.loaderName(), this.gameVersion).lookupFiles(this.lastEnumerated), onSuccess, onFailure
+      );
    }
 
-   public void scanAsync(Consumer<Map<String, ModrinthClient.VersionData>> onComplete) {
+   /** Runs the task on the checker's thread, then calls one of the two there. */
+   private <T> void submit(String errorMessage, Callable<T> task, Consumer<T> onSuccess, Runnable onFailure) {
       this.executor.submit(() -> {
-         if (onComplete != null) {
-            onComplete.accept(this.lastMrScan);
+         T result;
+
+         try {
+            result = task.call();
+         } catch (Throwable t) {
+            UpdateBeacon.LOGGER.error(errorMessage, t);
+            onFailure.run();
+            return;
          }
+
+         onSuccess.accept(result);
       });
    }
 
    private void run(boolean fireNotifiers) throws Exception {
+      try {
+         this.check(fireNotifiers);
+      } catch (Throwable t) {
+         this.lastCheck = CheckState.FAILED;
+         throw t;
+      }
+   }
+
+   private void check(boolean fireNotifiers) throws Exception {
       List<InstalledMod> installed = this.enumerator.enumerate();
       List<InstalledMod> hashed = this.computeHashes(installed);
       this.lastEnumerated = hashed;
       if (hashed.isEmpty()) {
          UpdateBeacon.LOGGER.info("No hashable mods found to check.");
+         this.lastCheck = CheckState.WORKED;
       } else {
          List<InstalledMod> filtered = hashed.stream()
             .filter(m -> !this.config.ignoredModIds().contains(m.modId()))
@@ -155,7 +148,6 @@ public class UpdateChecker {
             .toList();
          ModrinthClient modrinth = new ModrinthClient(this.enumerator.loaderName(), this.gameVersion);
          Map<String, ModrinthClient.VersionData> mrLatest = modrinth.checkUpdates(hashed);
-         this.lastMrScan = mrLatest;
          List<UpdateInfo> updates = new ArrayList<>(modrinth.buildUpdateList(filtered, mrLatest));
          updates.removeIf(u -> {
             String policy = this.config.modChannels().get(u.modId());
@@ -171,24 +163,9 @@ public class UpdateChecker {
          }
 
          this.lastResult = updates;
-         if (this.serverDir != null && this.config.autoDownload() && !updates.isEmpty()) {
-            List<StagedUpdate> staged = this.downloader.download(updates, this.stageDir(), this.config.downloadAllowedModIds());
-
-            for (StagedUpdate s : staged) {
-               HistoryLog.record(
-                  this.serverDir,
-                  "DOWNLOADED",
-                  s.modId(),
-                  s.currentVersion(),
-                  s.latestVersion(),
-                  updates.stream().filter(u -> u.modId().equals(s.modId())).findFirst().map(UpdateInfo::source).orElse(UpdateSource.MODRINTH)
-               );
-            }
-
-            this.lastStagedUpdates = staged;
-            if (!staged.isEmpty()) {
-               this.pendingApply = true;
-            }
+         this.lastCheck = CheckState.WORKED;
+         if (this.serverDir != null && this.config.autoDownload()) {
+            this.download(updates);
          }
 
          if (fireNotifiers) {
@@ -207,14 +184,55 @@ public class UpdateChecker {
       }
    }
 
-   public void applyStaged() {
-      if (this.serverDir != null && !this.lastStagedUpdates.isEmpty()) {
-         if (WINDOWS) {
-            int count = this.lastStagedUpdates.size();
+   /** Downloads and stages the updates. Returns those that worked. */
+   private List<StagedUpdate> download(List<UpdateInfo> updates) {
+      List<UpdateInfo> wanted = updates.stream().filter(u -> this.mayUpdate(u.modId())).toList();
+      if (wanted.isEmpty()) {
+         return List.of();
+      }
 
+      List<StagedUpdate> downloaded = this.downloader.download(wanted, this.stageDir(), this.config.downloadAllowedModIds());
+
+      for (StagedUpdate s : downloaded) {
+         HistoryLog.record(
+            this.serverDir,
+            "DOWNLOADED",
+            s.modId(),
+            s.currentVersion(),
+            s.latestVersion(),
+            wanted.stream().filter(u -> u.modId().equals(s.modId())).findFirst().map(UpdateInfo::source).orElse(UpdateSource.MODRINTH)
+         );
+      }
+
+      this.stage(downloaded);
+      return downloaded;
+   }
+
+   /** Adds to what is staged. Whatever was staged for the same mods before is replaced, the rest stays. */
+   private void stage(List<StagedUpdate> added) {
+      this.staged.updateAndGet(current -> {
+         List<StagedUpdate> result = new ArrayList<>(current);
+         result.removeIf(s -> added.stream().anyMatch(a -> a.modId().equals(s.modId())));
+         result.addAll(added);
+         return List.copyOf(result);
+      });
+   }
+
+   /** Whether the config lets this mod be updated. That can change after the check or the download. */
+   private boolean mayUpdate(String modId) {
+      List<String> allowed = this.config.downloadAllowedModIds();
+      return !this.config.ignoredModIds().contains(modId)
+         && !this.config.modPins().containsKey(modId)
+         && (allowed.isEmpty() || allowed.contains(modId));
+   }
+
+   public void applyStaged() {
+      List<StagedUpdate> pending = this.getLastStagedUpdates();
+      if (this.serverDir != null && !pending.isEmpty()) {
+         if (WINDOWS) {
             try {
                this.applyAfterExit(null);
-               UpdateBeacon.LOGGER.info("{} staged update(s) will be installed once the server has stopped.", count);
+               UpdateBeacon.LOGGER.info("{} staged update(s) will be installed once the server has stopped.", pending.size());
             } catch (IOException e) {
                UpdateBeacon.LOGGER.warn("Could not start the script that installs staged updates: {}", e.getMessage());
             }
@@ -222,7 +240,7 @@ public class UpdateChecker {
             return;
          }
 
-         List<StagedUpdate> applied = Staging.apply(this.lastStagedUpdates, this.backupDir(), this.config.downloadBackup());
+         List<StagedUpdate> applied = Staging.apply(pending, this.backupDir(), this.config.downloadBackup());
 
          for (StagedUpdate s : applied) {
             HistoryLog.record(
@@ -236,17 +254,15 @@ public class UpdateChecker {
          }
 
          UpdateBeacon.LOGGER.info("Applied {} update(s) to mods folder.", applied.size());
-         this.lastStagedUpdates = List.of();
-         this.pendingApply = false;
+         this.staged.set(List.of());
       }
    }
 
    /** Windows only: hands the staged jars to a script that installs them after the server process has ended. */
    public void applyAfterExit(Path startScript) throws IOException {
       Path dir = this.serverDir.toAbsolutePath().normalize();
-      WindowsApplyScript.start(dir, this.lastStagedUpdates, this.backupDir(), this.config.downloadBackup(), startScript);
-      this.lastStagedUpdates = List.of();
-      this.pendingApply = false;
+      WindowsApplyScript.start(dir, this.getLastStagedUpdates(), this.backupDir(), this.config.downloadBackup(), startScript);
+      this.staged.set(List.of());
    }
 
    public boolean rollback(String modId) {
@@ -271,13 +287,8 @@ public class UpdateChecker {
             return false;
          }
 
-         StagedUpdate rollbackUpdate = new StagedUpdate(modId, mod.displayName(), mod.version(), "previous", stagedJar, mod.jarPath());
-         List<StagedUpdate> newStaged = new ArrayList<>(this.lastStagedUpdates);
-         newStaged.removeIf(s -> s.modId().equals(modId));
-         newStaged.add(rollbackUpdate);
-         this.lastStagedUpdates = newStaged;
-         this.pendingApply = true;
-         HistoryLog.record(this.serverDir, "ROLLBACK_STAGED", modId, mod.version(), "previous", null);
+         this.stage(List.of(new StagedUpdate(modId, mod.displayName(), mod.version(), StagedUpdate.PREVIOUS, stagedJar, mod.jarPath())));
+         HistoryLog.record(this.serverDir, "ROLLBACK_STAGED", modId, mod.version(), StagedUpdate.PREVIOUS, null);
          return true;
       } else {
          return false;
@@ -393,8 +404,13 @@ public class UpdateChecker {
       return this.lastResult;
    }
 
+   public CheckState getLastCheck() {
+      return this.lastCheck;
+   }
+
+   /** What the next server stop installs: rollbacks, and the updates that the config still allows. */
    public List<StagedUpdate> getLastStagedUpdates() {
-      return this.lastStagedUpdates;
+      return this.staged.get().stream().filter(s -> s.isRollback() || this.mayUpdate(s.modId())).toList();
    }
 
    public List<InstalledMod> getLastEnumerated() {
@@ -406,7 +422,7 @@ public class UpdateChecker {
    }
 
    public boolean hasPendingApply() {
-      return this.pendingApply;
+      return !this.getLastStagedUpdates().isEmpty();
    }
 
    public Path getServerDir() {
@@ -415,5 +431,12 @@ public class UpdateChecker {
 
    public void shutdown() {
       this.executor.shutdown();
+   }
+
+   /** How the newest update check went. While it is NONE_YET or FAILED, it is not known whether the mods are up to date. */
+   public enum CheckState {
+      NONE_YET,
+      WORKED,
+      FAILED
    }
 }
