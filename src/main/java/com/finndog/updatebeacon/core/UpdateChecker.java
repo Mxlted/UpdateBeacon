@@ -25,6 +25,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public class UpdateChecker {
+   private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase().contains("win");
    private final ModEnumerator enumerator;
    private final UpdateBeaconConfig config;
    private final String gameVersion;
@@ -208,6 +209,19 @@ public class UpdateChecker {
 
    public void applyStaged() {
       if (this.serverDir != null && !this.lastStagedUpdates.isEmpty()) {
+         if (WINDOWS) {
+            int count = this.lastStagedUpdates.size();
+
+            try {
+               this.applyAfterExit(null);
+               UpdateBeacon.LOGGER.info("{} staged update(s) will be installed once the server has stopped.", count);
+            } catch (IOException e) {
+               UpdateBeacon.LOGGER.warn("Could not start the script that installs staged updates: {}", e.getMessage());
+            }
+
+            return;
+         }
+
          List<StagedUpdate> applied = Staging.apply(this.lastStagedUpdates, this.backupDir(), this.config.downloadBackup());
 
          for (StagedUpdate s : applied) {
