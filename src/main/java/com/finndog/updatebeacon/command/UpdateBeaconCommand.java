@@ -714,42 +714,7 @@ public class UpdateBeaconCommand {
             Path backupDir = mbDir.resolve("backup");
             boolean doBackup = checker.getConfig().downloadBackup();
             if (win) {
-               StringBuilder sb = new StringBuilder("@echo off\r\n");
-               sb.append(":wait\r\n");
-               // Not "find": if the server was started from Git Bash, that is Git's Unix tool, and the script would not wait.
-               sb.append("tasklist /FI \"PID eq ").append(pid).append("\" 2>NUL | findstr /I \"").append(pid).append("\" >NUL\r\n");
-               sb.append("if not errorlevel 1 (\r\n    timeout /t 1 /nobreak >nul\r\n    goto wait\r\n)\r\n");
-               if (doBackup) {
-                  sb.append("if not exist \"").append(backupDir.toAbsolutePath()).append("\" mkdir \"").append(backupDir.toAbsolutePath()).append("\"\r\n");
-               }
-
-               for (StagedUpdate s : staged) {
-                  String st = s.stagedJar().toAbsolutePath().toString();
-                  String or = s.originalJar().toAbsolutePath().toString();
-                  Path targetJar = s.originalJar().getParent().resolve(s.stagedJar().getFileName());
-                  String tg = targetJar.toAbsolutePath().toString();
-                  sb.append("if exist \"").append(st).append("\" (\r\n");
-                  if (doBackup) {
-                     String bk = Staging.backupPath(backupDir, s).toAbsolutePath().toString();
-                     sb.append("    if exist \"").append(or).append("\" copy /y \"").append(or).append("\" \"").append(bk).append("\" >nul\r\n");
-                  }
-
-                  sb.append("    if exist \"").append(or).append("\" del \"").append(or).append("\"\r\n");
-                  sb.append("    move /y \"").append(st).append("\" \"").append(tg).append("\"\r\n");
-                  sb.append(")\r\n");
-               }
-
-               if (startScript != null) {
-                  sb.append("cd /d \"").append(serverDir.toAbsolutePath()).append("\"\r\n");
-                  String scriptName = startScript.getFileName().toString();
-                  String launchArgs = scriptName.equalsIgnoreCase("run.bat") ? " nogui" : "";
-                  sb.append("call \"").append(startScript.toAbsolutePath()).append("\"").append(launchArgs).append("\r\n");
-               }
-
-               Path script = mbDir.resolve("do-restart.bat");
-               // Batch files expand %, which the names of installed jars can contain (for example %2B).
-               Files.writeString(script, sb.toString().replace("%", "%%"));
-               new ProcessBuilder("cmd", "/c", "start", "\"UpdateBeacon\"", "/min", script.toAbsolutePath().toString()).directory(serverDir.toFile()).start();
+               checker.applyAfterExit(startScript);
             } else {
                StringBuilder sb = new StringBuilder("#!/bin/sh\n");
                sb.append("while kill -0 ").append(pid).append(" 2>/dev/null; do sleep 1; done\n");
@@ -802,7 +767,7 @@ public class UpdateBeaconCommand {
    private static void launchScript(Path serverDir, Path script, boolean win) {
       try {
          if (win) {
-            new ProcessBuilder("cmd", "/c", "start", "\"UpdateBeacon Restart\"", "/min", script.toAbsolutePath().toString())
+            new ProcessBuilder("cmd", "/c", "start", "\"UpdateBeacon Restart\"", "/min", ".\\" + script.getFileName())
                .directory(serverDir.toFile())
                .start();
          } else {

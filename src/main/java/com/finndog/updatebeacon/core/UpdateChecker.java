@@ -6,6 +6,7 @@ import com.finndog.updatebeacon.downloads.Downloader;
 import com.finndog.updatebeacon.downloads.HistoryLog;
 import com.finndog.updatebeacon.downloads.StagedUpdate;
 import com.finndog.updatebeacon.downloads.Staging;
+import com.finndog.updatebeacon.downloads.WindowsApplyScript;
 import com.finndog.updatebeacon.notifications.ChatNotifier;
 import com.finndog.updatebeacon.notifications.ConsoleNotifier;
 import com.finndog.updatebeacon.notifications.Notifier;
@@ -224,6 +225,14 @@ public class UpdateChecker {
          this.lastStagedUpdates = List.of();
          this.pendingApply = false;
       }
+   }
+
+   /** Windows only: hands the staged jars to a script that installs them after the server process has ended. */
+   public void applyAfterExit(Path startScript) throws IOException {
+      Path dir = this.serverDir.toAbsolutePath().normalize();
+      WindowsApplyScript.start(dir, this.lastStagedUpdates, this.backupDir(), this.config.downloadBackup(), startScript);
+      this.lastStagedUpdates = List.of();
+      this.pendingApply = false;
    }
 
    public boolean rollback(String modId) {
