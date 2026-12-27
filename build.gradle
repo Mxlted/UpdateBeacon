@@ -32,6 +32,12 @@ java {
 	targetCompatibility = JavaVersion.VERSION_25
 }
 
+sourcesJar {
+	from('LICENSE') {
+		rename { 'LICENSE_UpdateBeacon' }
+	}
+}
+
 jar {
 	// Same license file name and author attributes as the original release jar.
 	from('LICENSE') {
