@@ -17,7 +17,7 @@ The mod checks for updates when the server starts. The result is shown in the co
 To install updates:
 
 1. Run `/updatebeacon check` to see what is available.
-2. Run `/updatebeacon download`. Each file is checked against the SHA-512 checksum from Modrinth and discarded if it doesn't match.
+2. Run `/updatebeacon download`. Each file is checked against the SHA-512 checksum from Modrinth. If it doesn't match, or if there is no checksum, the update is not installed.
 3. Run `/updatebeacon apply` to restart the server after a countdown, or stop the server yourself. The updates are installed once the server has stopped.
 
 If an update causes trouble, run `/updatebeacon rollback <mod>` and restart the server the same way. The update will then be offered again. To prevent that, run `/updatebeacon pin <mod>`.
@@ -109,6 +109,7 @@ format = "discord_embed"
 - A cancelled `/updatebeacon apply` countdown no longer comes back when you start a new one.
 - An old jar stays in place if its backup can't be saved.
 - Pinning a mod no longer deletes a webhook that comes last in the config file.
+- Updates without a checksum on Modrinth are not downloaded.
 - Downloads are refused if their file name isn't a plain jar name.
 - Windows: stopping the server also installs staged updates, not only `/updatebeacon apply`.
 - Windows: updating works if the server folder or a jar has accents, `&` or similar characters in its name, and if the server was started from Git Bash.

@@ -62,6 +62,11 @@ public class Downloader {
    }
 
    private Path downloadOne(UpdateInfo u, Path stageDir) throws Exception {
+      if (u.expectedSha512() == null || u.expectedSha512().isBlank()) {
+         UpdateBeacon.LOGGER.warn("Modrinth lists no SHA-512 checksum for {} {} -- not downloading it", u.modId(), u.latestVersion());
+         return null;
+      }
+
       String filename = filenameFromUrl(u.downloadUrl(), u.modId());
       Path tmp = stageDir.resolve(u.modId() + ".jar.tmp");
       Path dest = stageDir.resolve(filename);
@@ -79,12 +84,10 @@ public class Downloader {
             return null;
          }
 
-         if (u.expectedSha512() != null) {
-            String actual = HashUtil.sha512(tmp);
-            if (!actual.equalsIgnoreCase(u.expectedSha512())) {
-               UpdateBeacon.LOGGER.warn("Hash mismatch for {} -- file may be corrupt, discarding", u.modId());
-               return null;
-            }
+         String actual = HashUtil.sha512(tmp);
+         if (!actual.equalsIgnoreCase(u.expectedSha512())) {
+            UpdateBeacon.LOGGER.warn("Hash mismatch for {} -- file may be corrupt, discarding", u.modId());
+            return null;
          }
 
          Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING);
