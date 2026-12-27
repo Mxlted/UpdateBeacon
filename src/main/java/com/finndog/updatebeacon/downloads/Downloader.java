@@ -15,9 +15,11 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import java.util.regex.Pattern;
 
 public class Downloader {
+   /** The name comes from the download URL and is used in paths and in the restart script, so it may only hold harmless characters. */
+   private static final Pattern SAFE_JAR_NAME = Pattern.compile("[\\w .+()\\[\\]-]+\\.jar", Pattern.CASE_INSENSITIVE);
    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10L)).build();
 
    public List<StagedUpdate> download(List<UpdateInfo> updates, Path stageDir, List<String> allowedModIds) {
@@ -50,7 +52,7 @@ public class Downloader {
       try {
          String path = URI.create(url).getPath();
          String name = path.substring(path.lastIndexOf(47) + 1);
-         if (name.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+         if (SAFE_JAR_NAME.matcher(name).matches()) {
             return name;
          }
       } catch (Exception var4) {

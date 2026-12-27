@@ -744,7 +744,8 @@ public class UpdateBeaconCommand {
                }
 
                Path script = mbDir.resolve("do-restart.bat");
-               Files.writeString(script, sb.toString());
+               // Batch files expand %, which the names of installed jars can contain (for example %2B).
+               Files.writeString(script, sb.toString().replace("%", "%%"));
                new ProcessBuilder("cmd", "/c", "start", "\"UpdateBeacon\"", "/min", script.toAbsolutePath().toString()).directory(serverDir.toFile()).start();
             } else {
                StringBuilder sb = new StringBuilder("#!/bin/sh\n");
