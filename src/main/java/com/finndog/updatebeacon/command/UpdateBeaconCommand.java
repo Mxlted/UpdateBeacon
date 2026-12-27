@@ -14,7 +14,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandPermissionLevels;
@@ -30,7 +30,8 @@ import net.minecraft.network.chat.ClickEvent.OpenUrl;
 import net.minecraft.server.MinecraftServer;
 
 public class UpdateBeaconCommand {
-   private static final AtomicBoolean applyInProgress = new AtomicBoolean(false);
+   /** Identifies the running countdown, so that a cancelled one cannot carry on once a new one has started. */
+   private static final AtomicReference<Object> applyCountdown = new AtomicReference<>();
 
    private static Component notReady() {
       return UpdateBeaconComponents.prefix().append(Component.literal(" Not ready yet.").withStyle(ChatFormatting.RED));
@@ -318,7 +319,7 @@ public class UpdateBeaconCommand {
                      Commands.literal("cancel")
                         .executes(
                            ctx -> {
-                              if (applyInProgress.compareAndSet(true, false)) {
+                              if (applyCountdown.getAndSet(null) != null) {
                                  ctx.getSource()
                                     .sendSuccess(
                                        () -> UpdateBeaconComponents.prefix()
@@ -602,12 +603,13 @@ public class UpdateBeaconCommand {
 
    private static int applyWithCountdown(CommandSourceStack src, UpdateChecker checker, int delaySeconds) {
       List<StagedUpdate> staged = checker.getLastStagedUpdates();
+      Object countdownId = new Object();
       if (staged.isEmpty()) {
          src.sendFailure(
             UpdateBeaconComponents.prefix().append(Component.literal(" No staged updates. Run /updatebeacon download first.").withStyle(ChatFormatting.RED))
          );
          return 0;
-      } else if (!applyInProgress.compareAndSet(false, true)) {
+      } else if (!applyCountdown.compareAndSet(null, countdownId)) {
          src.sendFailure(
             UpdateBeaconComponents.prefix()
                .append(
@@ -641,7 +643,7 @@ public class UpdateBeaconCommand {
                            sleepInterruptible(sleepMs);
                         }
 
-                        if (!applyInProgress.get()) {
+                        if (applyCountdown.get() != countdownId) {
                            return;
                         }
 
@@ -660,12 +662,12 @@ public class UpdateBeaconCommand {
                      sleepInterruptible(remaining);
                   }
 
-                  if (applyInProgress.get()) {
+                  if (applyCountdown.get() == countdownId) {
                      restartOrHalt(server, checker);
                   }
                } catch (InterruptedException var18) {
                } finally {
-                  applyInProgress.set(false);
+                  applyCountdown.compareAndSet(countdownId, null);
                }
             },
             "updatebeacon-apply-countdown"
