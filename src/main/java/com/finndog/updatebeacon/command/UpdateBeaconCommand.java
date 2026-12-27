@@ -8,8 +8,6 @@ import com.finndog.updatebeacon.core.UpdateChecker;
 import com.finndog.updatebeacon.core.UpdateInfo;
 import com.finndog.updatebeacon.downloads.StagedUpdate;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import java.net.URI;
 import java.nio.file.Files;
@@ -18,14 +16,17 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.ClickEvent.OpenUrl;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.permissions.Permissions;
 
 public class UpdateBeaconCommand {
    private static final AtomicBoolean applyInProgress = new AtomicBoolean(false);
@@ -35,52 +36,52 @@ public class UpdateBeaconCommand {
    }
 
    public static void register(CommandDispatcher<CommandSourceStack> dispatcher, Supplier<UpdateChecker> checkerSupplier, Runnable onReload) {
-      SuggestionProvider<CommandSourceStack> updatedMods = (ctx, builder) -> {
+      SuggestionProvider<CommandSourceStack> updatedMods = SuggestionProviders.serverOnly((server, ctx, builder) -> {
          UpdateChecker c = checkerSupplier.get();
          if (c != null) {
-            SharedSuggestionProvider.suggest(c.getLastResult().stream().map(UpdateInfo::modId).toList(), builder);
+            SuggestionContext.suggest(c.getLastResult().stream().map(UpdateInfo::modId).toList(), builder);
          }
 
          return builder.buildFuture();
-      };
-      SuggestionProvider<CommandSourceStack> installedMods = (ctx, builder) -> {
+      });
+      SuggestionProvider<CommandSourceStack> installedMods = SuggestionProviders.serverOnly((server, ctx, builder) -> {
          UpdateChecker c = checkerSupplier.get();
          if (c != null) {
-            SharedSuggestionProvider.suggest(c.getLastEnumerated().stream().map(InstalledMod::modId).toList(), builder);
+            SuggestionContext.suggest(c.getLastEnumerated().stream().map(InstalledMod::modId).toList(), builder);
          }
 
          return builder.buildFuture();
-      };
-      SuggestionProvider<CommandSourceStack> ignoredMods = (ctx, builder) -> {
+      });
+      SuggestionProvider<CommandSourceStack> ignoredMods = SuggestionProviders.serverOnly((server, ctx, builder) -> {
          UpdateChecker c = checkerSupplier.get();
          if (c != null) {
-            SharedSuggestionProvider.suggest(c.getConfig().ignoredModIds(), builder);
+            SuggestionContext.suggest(c.getConfig().ignoredModIds(), builder);
          }
 
          return builder.buildFuture();
-      };
-      SuggestionProvider<CommandSourceStack> rollbackableMods = (ctx, builder) -> {
+      });
+      SuggestionProvider<CommandSourceStack> rollbackableMods = SuggestionProviders.serverOnly((server, ctx, builder) -> {
          UpdateChecker c = checkerSupplier.get();
          if (c != null) {
-            SharedSuggestionProvider.suggest(c.getAvailableRollbacks(), builder);
+            SuggestionContext.suggest(c.getAvailableRollbacks(), builder);
          }
 
          return builder.buildFuture();
-      };
-      SuggestionProvider<CommandSourceStack> pinnedMods = (ctx, builder) -> {
+      });
+      SuggestionProvider<CommandSourceStack> pinnedMods = SuggestionProviders.serverOnly((server, ctx, builder) -> {
          UpdateChecker c = checkerSupplier.get();
          if (c != null) {
-            SharedSuggestionProvider.suggest(c.getConfig().modPins().keySet(), builder);
+            SuggestionContext.suggest(c.getConfig().modPins().keySet(), builder);
          }
 
          return builder.buildFuture();
-      };
-      SuggestionProvider<CommandSourceStack> channelValues = (ctx, builder) -> SharedSuggestionProvider.suggest(
-         List.of("release", "beta", "alpha", "any"), builder
+      });
+      SuggestionProvider<CommandSourceStack> channelValues = SuggestionProviders.serverOnly(
+         (server, ctx, builder) -> SuggestionContext.suggest(List.of("release", "beta", "alpha", "any"), builder)
       );
       dispatcher.register(
          Commands.literal("updatebeacon")
-            .requires(src -> src.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .then(
                Commands.literal("reload")
                   .executes(
@@ -133,7 +134,7 @@ public class UpdateBeaconCommand {
             .then(
                Commands.literal("info")
                   .then(
-                     Commands.argument("modid", StringArgumentType.word())
+                     Commands.argument("modid", StringArgument.word())
                         .suggests(updatedMods)
                         .executes(
                            ctx -> {
@@ -143,7 +144,7 @@ public class UpdateBeaconCommand {
                                  return 0;
                               }
 
-                              String modId = StringArgumentType.getString(ctx, "modid");
+                              String modId = StringArgument.getString(ctx, "modid");
                               UpdateInfo f = checker.getLastResult().stream().filter(u -> u.modId().equals(modId)).findFirst().orElse(null);
                               if (f == null) {
                                  ctx.getSource()
@@ -303,13 +304,13 @@ public class UpdateBeaconCommand {
                         return applyWithCountdown(ctx.getSource(), checker, checker.getConfig().applyCountdownSeconds());
                      }
                   })
-                  .then(Commands.argument("seconds", IntegerArgumentType.integer(10, 3600)).executes(ctx -> {
+                  .then(Commands.argument("seconds", IntegerArgument.integer(10, 3600)).executes(ctx -> {
                      UpdateChecker checker = checkerSupplier.get();
                      if (checker == null) {
                         ctx.getSource().sendFailure(notReady());
                         return 0;
                      } else {
-                        return applyWithCountdown(ctx.getSource(), checker, IntegerArgumentType.getInteger(ctx, "seconds"));
+                        return applyWithCountdown(ctx.getSource(), checker, IntegerArgument.getInteger(ctx, "seconds"));
                      }
                   }))
                   .then(
@@ -340,7 +341,7 @@ public class UpdateBeaconCommand {
             .then(
                Commands.literal("ignore")
                   .then(
-                     Commands.argument("modid", StringArgumentType.word())
+                     Commands.argument("modid", StringArgument.word())
                         .suggests(installedMods)
                         .executes(
                            ctx -> {
@@ -349,7 +350,7 @@ public class UpdateBeaconCommand {
                                  ctx.getSource().sendFailure(notReady());
                                  return 0;
                               } else {
-                                 String modId = StringArgumentType.getString(ctx, "modid");
+                                 String modId = StringArgument.getString(ctx, "modid");
                                  checker.addIgnore(modId);
                                  ctx.getSource()
                                     .sendSuccess(
@@ -366,7 +367,7 @@ public class UpdateBeaconCommand {
             .then(
                Commands.literal("unignore")
                   .then(
-                     Commands.argument("modid", StringArgumentType.word())
+                     Commands.argument("modid", StringArgument.word())
                         .suggests(ignoredMods)
                         .executes(
                            ctx -> {
@@ -375,7 +376,7 @@ public class UpdateBeaconCommand {
                                  ctx.getSource().sendFailure(notReady());
                                  return 0;
                               } else {
-                                 String modId = StringArgumentType.getString(ctx, "modid");
+                                 String modId = StringArgument.getString(ctx, "modid");
                                  checker.removeIgnore(modId);
                                  ctx.getSource()
                                     .sendSuccess(
@@ -392,7 +393,7 @@ public class UpdateBeaconCommand {
             .then(
                Commands.literal("pin")
                   .then(
-                     Commands.argument("modid", StringArgumentType.word())
+                     Commands.argument("modid", StringArgument.word())
                         .suggests(installedMods)
                         .executes(
                            ctx -> {
@@ -401,7 +402,7 @@ public class UpdateBeaconCommand {
                                  ctx.getSource().sendFailure(notReady());
                                  return 0;
                               } else {
-                                 String modId = StringArgumentType.getString(ctx, "modid");
+                                 String modId = StringArgument.getString(ctx, "modid");
                                  InstalledMod mod = checker.getLastEnumerated().stream().filter(m -> m.modId().equals(modId)).findFirst().orElse(null);
                                  String version = mod != null ? mod.version() : "unknown";
                                  checker.pinMod(modId, version);
@@ -422,7 +423,7 @@ public class UpdateBeaconCommand {
             .then(
                Commands.literal("unpin")
                   .then(
-                     Commands.argument("modid", StringArgumentType.word())
+                     Commands.argument("modid", StringArgument.word())
                         .suggests(pinnedMods)
                         .executes(
                            ctx -> {
@@ -431,7 +432,7 @@ public class UpdateBeaconCommand {
                                  ctx.getSource().sendFailure(notReady());
                                  return 0;
                               } else {
-                                 String modId = StringArgumentType.getString(ctx, "modid");
+                                 String modId = StringArgument.getString(ctx, "modid");
                                  checker.unpinMod(modId);
                                  ctx.getSource()
                                     .sendSuccess(
@@ -448,10 +449,10 @@ public class UpdateBeaconCommand {
             .then(
                Commands.literal("channel")
                   .then(
-                     Commands.argument("modid", StringArgumentType.word())
+                     Commands.argument("modid", StringArgument.word())
                         .suggests(installedMods)
                         .then(
-                           Commands.argument("channel", StringArgumentType.word())
+                           Commands.argument("channel", StringArgument.word())
                               .suggests(channelValues)
                               .executes(
                                  ctx -> {
@@ -461,8 +462,8 @@ public class UpdateBeaconCommand {
                                        return 0;
                                     }
 
-                                    String modId = StringArgumentType.getString(ctx, "modid");
-                                    String channel = StringArgumentType.getString(ctx, "channel");
+                                    String modId = StringArgument.getString(ctx, "modid");
+                                    String channel = StringArgument.getString(ctx, "channel");
                                     if (channel.equalsIgnoreCase("any")) {
                                        checker.clearChannel(modId);
                                        ctx.getSource()
@@ -498,7 +499,7 @@ public class UpdateBeaconCommand {
             .then(
                Commands.literal("rollback")
                   .then(
-                     Commands.argument("modid", StringArgumentType.word())
+                     Commands.argument("modid", StringArgument.word())
                         .suggests(rollbackableMods)
                         .executes(
                            ctx -> {
@@ -508,7 +509,7 @@ public class UpdateBeaconCommand {
                                  return 0;
                               }
 
-                              String modId = StringArgumentType.getString(ctx, "modid");
+                              String modId = StringArgument.getString(ctx, "modid");
                               if (checker.rollback(modId)) {
                                  ctx.getSource()
                                     .sendSuccess(
