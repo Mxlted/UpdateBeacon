@@ -714,7 +714,8 @@ public class UpdateBeaconCommand {
             if (win) {
                StringBuilder sb = new StringBuilder("@echo off\r\n");
                sb.append(":wait\r\n");
-               sb.append("tasklist /FI \"PID eq ").append(pid).append("\" 2>NUL | find /I \"").append(pid).append("\" >NUL\r\n");
+               // Not "find": if the server was started from Git Bash, that is Git's Unix tool, and the script would not wait.
+               sb.append("tasklist /FI \"PID eq ").append(pid).append("\" 2>NUL | findstr /I \"").append(pid).append("\" >NUL\r\n");
                sb.append("if not errorlevel 1 (\r\n    timeout /t 1 /nobreak >nul\r\n    goto wait\r\n)\r\n");
                if (doBackup) {
                   sb.append("if not exist \"").append(backupDir.toAbsolutePath()).append("\" mkdir \"").append(backupDir.toAbsolutePath()).append("\"\r\n");
