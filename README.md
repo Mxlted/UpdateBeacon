@@ -110,7 +110,7 @@ format = "discord_embed"
 - An old jar stays in place if its backup can't be saved.
 - Pinning a mod no longer deletes a webhook that comes last in the config file.
 - Updates without a checksum on Modrinth are not downloaded.
-- Downloads are refused if their file name isn't a plain jar name.
+- If the file name of an update contains unusual characters, the jar is saved as `<mod id>.jar` instead.
 - Windows: stopping the server also installs staged updates, not only `/updatebeacon apply`.
 - Windows: updating works if the server folder or a jar has accents, `&` or similar characters in its name, and if the server was started from Git Bash.
 
