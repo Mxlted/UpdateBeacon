@@ -248,7 +248,7 @@ public class UpdateBeaconConfig {
          String s = lines[i].strip();
          if (s.equals(header)) {
             secLine = i;
-         } else if (secLine >= 0 && s.startsWith("[") && !s.startsWith("[[")) {
+         } else if (secLine >= 0 && s.startsWith("[")) {
             nextSecLine = i;
             break;
          }
