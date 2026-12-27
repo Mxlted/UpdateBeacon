@@ -1,0 +1,31 @@
+{
+    "schemaVersion": 1,
+    "id": "updatebeacon",
+    "version": "1.2.0+fabric",
+    "name": "UpdateBeacon",
+    "description": "Server-side mod update checker. Finds installed mods, looks them up on Modrinth, and notifies operators when updates are available.",
+    "icon": "assets/updatebeacon/icon.png",
+    "authors": [
+        "FinnDog"
+    ],
+    "contact": {
+        "homepage": "https://modrinth.com/mod/update-beacon",
+        "sources": "https://github.com/FinnSetchell/UpdateBeacon"
+    },
+    "license": "MIT",
+    "environment": "server",
+    "entrypoints": {
+        "main": [
+            "com.finndog.updatebeacon.fabric.UpdateBeaconFabric"
+        ]
+    },
+    "mixins": [
+        "updatebeacon.mixins.json"
+    ],
+    "depends": {
+        "fabricloader": ">=0.19.5",
+        "fabric-api": "*",
+        "minecraft": ">=26.3 <26.3.1",
+        "java": ">=25"
+    }
+}
