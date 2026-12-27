@@ -66,6 +66,11 @@ public final class Staging {
       }
 
       for (StagedUpdate s : staged) {
+         if (!Files.isRegularFile(s.stagedJar())) {
+            UpdateBeacon.LOGGER.warn("The staged file for {} is gone, keeping the installed version", s.modId());
+            continue;
+         }
+
          try {
             Path targetJar = s.originalJar().getParent().resolve(s.stagedJar().getFileName());
             Path backup = backupPath(backupDir, s);

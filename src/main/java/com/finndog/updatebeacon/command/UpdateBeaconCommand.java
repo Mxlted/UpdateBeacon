@@ -743,27 +743,29 @@ public class UpdateBeaconCommand {
                StringBuilder sb = new StringBuilder("#!/bin/sh\n");
                sb.append("while kill -0 ").append(pid).append(" 2>/dev/null; do sleep 1; done\n");
                if (doBackup) {
-                  sb.append("mkdir -p \"").append(backupDir.toAbsolutePath()).append("\"\n");
+                  sb.append("mkdir -p ").append(shellQuote(backupDir)).append("\n");
                }
 
                for (StagedUpdate s : staged) {
-                  String st = s.stagedJar().toAbsolutePath().toString();
-                  String or = s.originalJar().toAbsolutePath().toString();
-                  Path targetJar = s.originalJar().getParent().resolve(s.stagedJar().getFileName());
-                  String tg = targetJar.toAbsolutePath().toString();
-                  sb.append("if [ -f \"").append(st).append("\" ]; then\n");
+                  String oldJar = shellQuote(s.originalJar());
+                  String newJar = shellQuote(s.stagedJar());
+                  String target = shellQuote(s.originalJar().getParent().resolve(s.stagedJar().getFileName()));
+                  sb.append("if [ -f ").append(newJar).append(" ]; then\n");
                   if (doBackup) {
-                     String bk = Staging.backupPath(backupDir, s).toAbsolutePath().toString();
-                     sb.append("    [ -f \"").append(or).append("\" ] && cp \"").append(or).append("\" \"").append(bk).append("\"\n");
+                     String backup = shellQuote(Staging.backupPath(backupDir, s));
+                     sb.append("    cp ").append(oldJar).append(" ").append(backup).append(" && rm -f ").append(oldJar).append("\n");
+                     sb.append("    if [ -e ").append(oldJar).append(" ]; then rm -f ").append(backup).append("; fi\n");
+                  } else {
+                     sb.append("    rm -f ").append(oldJar).append("\n");
                   }
 
-                  sb.append("    rm -f \"").append(or).append("\"\n");
-                  sb.append("    mv \"").append(st).append("\" \"").append(tg).append("\"\n");
+                  // As on Windows: if the old jar could not be backed up or deleted, keep it instead of installing the new one.
+                  sb.append("    if [ ! -e ").append(oldJar).append(" ]; then mv ").append(newJar).append(" ").append(target).append("; fi\n");
                   sb.append("fi\n");
                }
 
                if (startScript != null) {
-                  sb.append("exec \"").append(startScript.toAbsolutePath()).append("\"\n");
+                  sb.append("exec ").append(shellQuote(startScript)).append("\n");
                }
 
                Path script = mbDir.resolve("do-restart.sh");
@@ -786,6 +788,10 @@ public class UpdateBeaconCommand {
       }
 
       server.execute(() -> server.halt(false));
+   }
+
+   private static String shellQuote(Path path) {
+      return "'" + path.toAbsolutePath().toString().replace("'", "'\\''") + "'";
    }
 
    private static void launchScript(Path serverDir, Path script, boolean win) {
