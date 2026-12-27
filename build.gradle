@@ -1,0 +1,52 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+	archivesName = "UpdateBeacon-fabric-${project.minecraft_version}"
+}
+
+loom {
+	// The mod is server-side only, so compile without any client classes.
+	serverOnlyMinecraftJar()
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+	options.encoding = 'UTF-8'
+}
+
+java {
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	// Same license file name and author attributes as the original release jar.
+	from('LICENSE') {
+		rename { 'LICENSE_UpdateBeacon' }
+	}
+
+	manifest {
+		attributes(
+				'Specification-Title': 'UpdateBeacon',
+				'Specification-Vendor': 'FinnDog',
+				'Specification-Version': project.mod_version,
+				'Implementation-Title': 'fabric',
+				'Implementation-Version': project.version,
+				'Implementation-Vendor': 'FinnDog',
+				'Built-On-Minecraft': project.minecraft_version
+		)
+	}
+}
