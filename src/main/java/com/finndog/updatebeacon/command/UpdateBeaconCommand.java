@@ -325,7 +325,7 @@ public class UpdateBeaconCommand {
                         ctx.getSource().sendFailure(notReady());
                         return 0;
                      } else {
-                        return applyWithCountdown(ctx.getSource(), checker, checker.getConfig().applyCountdownSeconds());
+                        return applyWithCountdown(ctx.getSource(), checkerSupplier, checker, checker.getConfig().applyCountdownSeconds());
                      }
                   })
                   .then(Commands.argument("seconds", IntegerArgument.integer(10, 3600)).executes(ctx -> {
@@ -334,7 +334,7 @@ public class UpdateBeaconCommand {
                         ctx.getSource().sendFailure(notReady());
                         return 0;
                      } else {
-                        return applyWithCountdown(ctx.getSource(), checker, IntegerArgument.getInteger(ctx, "seconds"));
+                        return applyWithCountdown(ctx.getSource(), checkerSupplier, checker, IntegerArgument.getInteger(ctx, "seconds"));
                      }
                   }))
                   .then(
@@ -624,7 +624,7 @@ public class UpdateBeaconCommand {
       );
    }
 
-   private static int applyWithCountdown(CommandSourceStack src, UpdateChecker checker, int delaySeconds) {
+   private static int applyWithCountdown(CommandSourceStack src, Supplier<UpdateChecker> checkerSupplier, UpdateChecker checker, int delaySeconds) {
       List<StagedUpdate> staged = checker.getLastStagedUpdates();
       Object countdownId = new Object();
       if (staged.isEmpty()) {
@@ -666,7 +666,7 @@ public class UpdateBeaconCommand {
                            sleepInterruptible(sleepMs);
                         }
 
-                        if (applyCountdown.get() != countdownId) {
+                        if (applyCountdown.get() != countdownId || checkerSupplier.get() == null) {
                            return;
                         }
 
@@ -685,8 +685,10 @@ public class UpdateBeaconCommand {
                      sleepInterruptible(remaining);
                   }
 
-                  if (applyCountdown.get() == countdownId) {
-                     restartOrHalt(server, checker);
+                  // A reload during the countdown replaces the checker and its config, or removes it if the mod was turned off.
+                  UpdateChecker current = checkerSupplier.get();
+                  if (applyCountdown.get() == countdownId && current != null) {
+                     restartOrHalt(server, current);
                   }
                } catch (InterruptedException var18) {
                } finally {

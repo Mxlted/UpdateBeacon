@@ -27,7 +27,7 @@ public class UpdateBeaconFabric implements ModInitializer {
    private static final boolean CI_MODE = System.getProperty("updatebeacon.ci") != null;
    private static volatile int ciExitCode = 0;
    private UpdateBeaconConfig config;
-   private UpdateChecker checker;
+   private volatile UpdateChecker checker;
    private MinecraftServer server;
    private final AtomicInteger tickCounter = new AtomicInteger(0);
    private final AtomicReference<List<StagedUpdate>> staged = new AtomicReference<>(List.of());
