@@ -48,7 +48,6 @@ public class UpdateBeaconCommand {
       };
    }
 
-   /** May be called from any thread. */
    private static void reportFailure(CommandSourceStack src, String message) {
       src.getServer().execute(() -> src.sendFailure(UpdateBeaconComponents.prefix().append(Component.literal(message).withStyle(ChatFormatting.RED))));
    }
@@ -714,7 +713,7 @@ public class UpdateBeaconCommand {
       }
 
       List<StagedUpdate> staged = checker.getLastStagedUpdates();
-      boolean win = System.getProperty("os.name", "").toLowerCase().contains("win");
+      boolean win = UpdateChecker.WINDOWS;
       Path startScript = null;
       if (serverDir != null) {
          String[] names = win
@@ -732,14 +731,14 @@ public class UpdateBeaconCommand {
 
       if (serverDir != null && !staged.isEmpty()) {
          try {
-            Path mbDir = serverDir.resolve(".updatebeacon");
-            Files.createDirectories(mbDir);
             long pid = ProcessHandle.current().pid();
-            Path backupDir = mbDir.resolve("backup");
-            boolean doBackup = checker.getConfig().downloadBackup();
             if (win) {
                checker.applyAfterExit(startScript);
             } else {
+               Path mbDir = serverDir.resolve(".updatebeacon");
+               Files.createDirectories(mbDir);
+               Path backupDir = mbDir.resolve("backup");
+               boolean doBackup = checker.getConfig().downloadBackup();
                StringBuilder sb = new StringBuilder("#!/bin/sh\n");
                sb.append("while kill -0 ").append(pid).append(" 2>/dev/null; do sleep 1; done\n");
                if (doBackup) {

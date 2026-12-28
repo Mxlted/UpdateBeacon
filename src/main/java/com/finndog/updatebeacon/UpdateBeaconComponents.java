@@ -51,7 +51,7 @@ public final class UpdateBeaconComponents {
       return updateSummary(null, updates, List.of(), Map.of());
    }
 
-   /** @param problem why the updates may be incomplete, which takes the place of "up to date"; or null */
+   /** @param problem why the updates may be incomplete, or null */
    public static List<Component> updateSummary(Component problem, List<UpdateInfo> updates, List<InstalledMod> installed, Map<String, String> pins) {
       List<Component> lines = new ArrayList<>();
       if (problem != null) {

@@ -27,7 +27,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public class UpdateChecker {
-   private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase().contains("win");
+   public static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase().contains("win");
    private final ModEnumerator enumerator;
    private final UpdateBeaconConfig config;
    private final String gameVersion;
@@ -108,7 +108,6 @@ public class UpdateChecker {
       );
    }
 
-   /** Runs the task on the checker's thread, then calls one of the two there. */
    private <T> void submit(String errorMessage, Callable<T> task, Consumer<T> onSuccess, Runnable onFailure) {
       this.executor.submit(() -> {
          T result;
@@ -184,14 +183,13 @@ public class UpdateChecker {
       }
    }
 
-   /** Downloads and stages the updates. Returns those that worked. */
    private List<StagedUpdate> download(List<UpdateInfo> updates) {
       List<UpdateInfo> wanted = updates.stream().filter(u -> this.mayUpdate(u.modId())).toList();
       if (wanted.isEmpty()) {
          return List.of();
       }
 
-      List<StagedUpdate> downloaded = this.downloader.download(wanted, this.stageDir(), this.config.downloadAllowedModIds());
+      List<StagedUpdate> downloaded = this.downloader.download(wanted, this.stageDir());
 
       for (StagedUpdate s : downloaded) {
          HistoryLog.record(
@@ -208,7 +206,6 @@ public class UpdateChecker {
       return downloaded;
    }
 
-   /** Adds to what is staged. Whatever was staged for the same mods before is replaced, the rest stays. */
    private void stage(List<StagedUpdate> added) {
       this.staged.updateAndGet(current -> {
          List<StagedUpdate> result = new ArrayList<>(current);
@@ -260,8 +257,7 @@ public class UpdateChecker {
 
    /** Windows only: hands the staged jars to a script that installs them after the server process has ended. */
    public void applyAfterExit(Path startScript) throws IOException {
-      Path dir = this.serverDir.toAbsolutePath().normalize();
-      WindowsApplyScript.start(dir, this.getLastStagedUpdates(), this.backupDir(), this.config.downloadBackup(), startScript);
+      WindowsApplyScript.start(this.serverDir, this.getLastStagedUpdates(), this.backupDir(), this.config.downloadBackup(), startScript);
       this.staged.set(List.of());
    }
 
@@ -433,7 +429,6 @@ public class UpdateChecker {
       this.executor.shutdown();
    }
 
-   /** How the newest update check went. While it is NONE_YET or FAILED, it is not known whether the mods are up to date. */
    public enum CheckState {
       NONE_YET,
       WORKED,

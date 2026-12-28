@@ -22,7 +22,7 @@ public class Downloader {
    private static final Pattern SAFE_JAR_NAME = Pattern.compile("[\\w .+()\\[\\]-]+\\.jar", Pattern.CASE_INSENSITIVE);
    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10L)).build();
 
-   public List<StagedUpdate> download(List<UpdateInfo> updates, Path stageDir, List<String> allowedModIds) {
+   public List<StagedUpdate> download(List<UpdateInfo> updates, Path stageDir) {
       List<StagedUpdate> result = new ArrayList<>();
 
       try {
@@ -33,7 +33,7 @@ public class Downloader {
       }
 
       for (UpdateInfo u : updates) {
-         if (u.downloadAvailable() && (allowedModIds.isEmpty() || allowedModIds.contains(u.modId())) && u.jarPath() != null) {
+         if (u.downloadAvailable() && u.jarPath() != null) {
             try {
                Path staged = this.downloadOne(u, stageDir);
                if (staged != null) {

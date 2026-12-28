@@ -30,17 +30,19 @@ public final class Staging {
    /** The jar that was replaced last for each mod, by mod id. */
    public static Map<String, Path> latestBackups(Path backupDir) {
       Map<String, Path> latest = new HashMap<>();
-      if (Files.isDirectory(backupDir)) {
-         try (Stream<Path> files = Files.list(backupDir)) {
-            files.sorted().forEach(p -> {
-               Matcher name = BACKUP_NAME.matcher(p.getFileName().toString());
-               if (name.matches()) {
-                  latest.put(name.group(1), p);
-               }
-            });
-         } catch (IOException e) {
-            UpdateBeacon.LOGGER.warn("Cannot read backup directory: {}", e.getMessage());
-         }
+      if (!Files.isDirectory(backupDir)) {
+         return latest;
+      }
+
+      try (Stream<Path> files = Files.list(backupDir)) {
+         files.sorted().forEach(p -> {
+            Matcher name = BACKUP_NAME.matcher(p.getFileName().toString());
+            if (name.matches()) {
+               latest.put(name.group(1), p);
+            }
+         });
+      } catch (IOException e) {
+         UpdateBeacon.LOGGER.warn("Cannot read backup directory: {}", e.getMessage());
       }
 
       return latest;
@@ -79,7 +81,7 @@ public final class Staging {
             try {
                Files.deleteIfExists(s.originalJar());
             } catch (IOException e) {
-               // On Windows the running server holds the jar open. Nothing was replaced, so there is nothing to roll back to.
+               // Nothing was replaced, so there is nothing to roll back to.
                Files.deleteIfExists(backup);
                throw e;
             }
