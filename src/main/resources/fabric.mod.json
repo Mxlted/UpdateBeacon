@@ -1,7 +1,7 @@
 {
     "schemaVersion": 1,
     "id": "updatebeacon",
-    "version": "1.2.0+fabric.port.4",
+    "version": "1.2.0+fabric.port.5",
     "name": "UpdateBeacon",
     "description": "Server-side mod update checker. Finds installed mods, looks them up on Modrinth, and notifies operators when updates are available.",
     "icon": "assets/updatebeacon/icon.png",
