@@ -12,7 +12,7 @@ Download the jar from the [releases page](https://github.com/Mxlted/UpdateBeacon
 
 ## How to use it
 
-The mod checks for updates when the server starts. The result is shown in the console, and to operators when they join.
+The mod checks for updates when the server starts. Any updates it finds are shown in the console, and to operators when they join.
 
 To install updates:
 
@@ -30,7 +30,7 @@ All of these need permission level 2 or the server console.
 | --- | --- |
 | `/updatebeacon check` | Looks for updates now. |
 | `/updatebeacon list` | Shows the updates found by the last check. |
-| `/updatebeacon info <mod>` | Shows the versions, the link and the changelog of one update. |
+| `/updatebeacon info <mod>` | Shows the versions, the link and the first lines of the changelog of one update. |
 | `/updatebeacon download` | Downloads all updates and stages them, which means they are installed at the next stop. |
 | `/updatebeacon staged` | Shows what is staged. |
 | `/updatebeacon apply [seconds]` | Announces a restart, counts down (5 minutes unless you give 10 to 3600 seconds), then installs what is staged and restarts the server. |
@@ -64,9 +64,9 @@ The config file is `config/updatebeacon.toml`. It is created when the server sta
 | **`[general]`** | | |
 | `enabled` | `true` | Turns the mod on or off. |
 | `check_on_startup` | `true` | Checks for updates when the server starts. |
-| `check_interval_minutes` | `0` | Also checks regularly, every so many minutes. `0` turns this off. |
+| `check_interval_minutes` | `0` | Also checks regularly, every so many minutes. `0` turns this off. The time an empty server spends paused doesn't count. |
 | **`[ignore]`** | | |
-| `mod_ids` | `[]` | Mods to leave out, for example `["lithium", "sodium"]`. |
+| `mod_ids` | `[]` | Mods to leave out, for example `["lithium", "spark"]`. |
 | `quiet_when_no_updates` | `true` | Reports nothing if there are no updates. |
 | **`[console]`** | | |
 | `enabled` | `true` | Reports updates in the console. |
@@ -102,7 +102,7 @@ format = "discord_embed"
 ## Changes from the original 1.2.0
 
 - Runs on Minecraft 26.4.1.
-- Rollback finds its backup even if the update changed the jar's file name.
+- Rollback brings back the previous version, even if the update changed the jar's file name.
 - Staged updates and rollbacks are no longer forgotten after `/updatebeacon reload`, or when more updates are downloaded.
 - If a check fails, the mod says so instead of "All mods are up to date."
 - `/updatebeacon scan` shows the installed version instead of the newest one.
